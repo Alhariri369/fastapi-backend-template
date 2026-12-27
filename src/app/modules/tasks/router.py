@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from fastapi import status as http_status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pagination import (
@@ -74,6 +75,51 @@ async def list_tasks(
         owner_id=owner_id,
         sort_by=sort_by,
         sort_order=sort_order,
+    )
+
+
+# NOTE: /export must be registered before /{task_id} so "export" is not parsed as a UUID.
+@router.get(
+    "/export",
+    summary="Export tasks as CSV",
+    responses={
+        http_status.HTTP_200_OK: {
+            "content": {"text/csv": {}},
+            "description": "CSV file containing the tasks visible to the authenticated user.",
+        }
+    },
+)
+async def export_tasks(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    service: Annotated[TaskService, Depends(_get_task_service)],
+    status: Annotated[
+        TaskStatus | None,
+        Query(description="Filter tasks by workflow status."),
+    ] = None,
+    priority: Annotated[
+        TaskPriority | None,
+        Query(description="Filter tasks by priority level."),
+    ] = None,
+    search: Annotated[
+        str | None,
+        Query(description="Case-insensitive search across title and description."),
+    ] = None,
+    owner_id: Annotated[
+        UUID | None,
+        Query(description="Filter by owner UUID (honored for administrators only)."),
+    ] = None,
+) -> StreamingResponse:
+    """Download tasks visible to the authenticated user as a CSV file."""
+    return StreamingResponse(
+        service.export_tasks_csv(
+            current_user=current_user,
+            status=status,
+            priority=priority,
+            search=search,
+            owner_id=owner_id,
+        ),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="tasks.csv"'},
     )
 
 
