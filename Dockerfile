@@ -1,7 +1,7 @@
 # ==============================================================================
 # Stage 1: Builder — resolve and install Python dependencies with uv
 # ==============================================================================
-FROM python:3.11-slim AS builder
+FROM python:3.15-slim AS builder
 
 COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /uvx /bin/
 
@@ -22,7 +22,7 @@ RUN uv sync --frozen --no-dev
 # ==============================================================================
 # Stage 2: Runtime — minimal non-root image
 # ==============================================================================
-FROM python:3.11-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
