@@ -1,5 +1,6 @@
 """Data-access layer for tasks with filtering, search, and allowlisted sorting."""
 
+from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -53,6 +54,7 @@ class TaskRepository:
         status: TaskStatus | None = None,
         priority: TaskPriority | None = None,
         search: str | None = None,
+        due_before: datetime | None = None,
         sort_by: TaskSortBy = "created_at",
         sort_order: SortOrder = "desc",
     ) -> tuple[list[Task], int]:
@@ -64,6 +66,8 @@ class TaskRepository:
             filters.append(Task.status == status)
         if priority is not None:
             filters.append(Task.priority == priority)
+        if due_before is not None:
+            filters.append(Task.due_date <= due_before)
         if search is not None and search.strip():
             pattern = f"%{_escape_like(search.strip())}%"
             filters.append(

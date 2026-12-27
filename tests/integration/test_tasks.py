@@ -262,3 +262,46 @@ async def test_task_filtering_wildcard_search_sorting_and_pagination(
     assert body["has_next"] is True
     assert body["has_prev"] is True
     assert [t["title"] for t in body["items"]] == ["Delta review", "Epsilon deploy"]
+
+
+async def test_due_before_filter(
+    client: AsyncClient,
+    user_headers: dict[str, str],
+) -> None:
+    """The cutoff includes equal dates, excludes nulls, and combines with other filters."""
+    for title, due_date, priority in [
+        ("Earlier", "2027-01-01T10:00:00Z", "high"),
+        ("At cutoff", "2027-01-02T12:00:00+02:00", "high"),
+        ("Later", "2027-01-03T10:00:00Z", "high"),
+        ("No date", None, "high"),
+        ("Low priority", "2027-01-01T10:00:00Z", "low"),
+    ]:
+        response = await client.post(
+            "/api/v1/tasks",
+            headers=user_headers,
+            json={"title": title, "due_date": due_date, "priority": priority},
+        )
+        assert response.status_code == 201
+
+    response = await client.get(
+        "/api/v1/tasks",
+        headers=user_headers,
+        params={"due_before": "2027-01-02T10:00:00Z", "priority": "high"},
+    )
+    assert response.status_code == 200
+    assert {item["title"] for item in response.json()["items"]} == {"Earlier", "At cutoff"}
+    assert response.json()["total"] == 2
+
+    naive = await client.get(
+        "/api/v1/tasks",
+        headers=user_headers,
+        params={"due_before": "2027-01-02T10:00:00", "search": "At cutoff"},
+    )
+    assert naive.status_code == 200
+    assert [item["title"] for item in naive.json()["items"]] == ["At cutoff"]
+
+    invalid = await client.get(
+        "/api/v1/tasks", headers=user_headers, params={"due_before": "tomorrow"}
+    )
+    assert invalid.status_code == 422
+    assert invalid.headers["content-type"].startswith("application/problem+json")
