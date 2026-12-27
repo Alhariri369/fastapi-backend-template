@@ -155,6 +155,10 @@ Authorization: Bearer {{accessToken}}
 GET {{apiPrefix}}/tasks?status=todo&priority=high&search=fastapi&sort_by=due_date&sort_order=asc&page=1&page_size=10
 Authorization: Bearer {{accessToken}}
 
+### Export my tasks as a CSV download (supports status, priority, search filters)
+GET {{apiPrefix}}/tasks/export?status=todo&priority=high
+Authorization: Bearer {{accessToken}}
+
 ### Get a single task by ID
 GET {{apiPrefix}}/tasks/{{taskId}}
 Authorization: Bearer {{accessToken}}

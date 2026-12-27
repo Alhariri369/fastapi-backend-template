@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from uuid import UUID
 
 from httpx import AsyncClient
@@ -262,3 +264,163 @@ async def test_task_filtering_wildcard_search_sorting_and_pagination(
     assert body["has_next"] is True
     assert body["has_prev"] is True
     assert [t["title"] for t in body["items"]] == ["Delta review", "Epsilon deploy"]
+
+
+def _parse_csv(text: str) -> list[dict[str, str]]:
+    return list(csv.DictReader(io.StringIO(text)))
+
+
+async def test_task_export_requires_auth_and_empty_export_has_only_header(
+    client: AsyncClient,
+    user_headers: dict[str, str],
+) -> None:
+    """Export requires authentication and returns just the header row when empty."""
+    unauthenticated = await client.get("/api/v1/tasks/export")
+    assert unauthenticated.status_code == 401
+
+    response = await client.get("/api/v1/tasks/export", headers=user_headers)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "text/csv; charset=utf-8"
+    assert response.headers["content-disposition"] == 'attachment; filename="tasks.csv"'
+    assert _parse_csv(response.text) == []
+    assert response.text.splitlines() == [
+        "id,title,description,status,priority,due_date,owner_id,created_at,updated_at"
+    ]
+
+
+async def test_task_export_csv_columns_quoting_and_formula_escaping(
+    client: AsyncClient,
+    regular_user: User,
+    user_headers: dict[str, str],
+) -> None:
+    """Export writes all columns, quotes special characters, and escapes formula cells."""
+    created = await client.post(
+        "/api/v1/tasks",
+        headers=user_headers,
+        json={
+            "title": 'Plan, "quoted" task',
+            "description": "Line one\nLine two",
+            "status": "in_progress",
+            "priority": "high",
+            "due_date": "2027-01-15T12:00:00Z",
+        },
+    )
+    assert created.status_code == 201
+    task_id = created.json()["id"]
+
+    for prefix in ("=", "+", "-", "@"):
+        resp = await client.post(
+            "/api/v1/tasks",
+            headers=user_headers,
+            json={"title": f"{prefix}SUM(A1:A2)", "description": f"{prefix}formula"},
+        )
+        assert resp.status_code == 201
+    for prefix in ("\t", "\r"):
+        resp = await client.post(
+            "/api/v1/tasks",
+            headers=user_headers,
+            json={"title": "Whitespace formula", "description": f"{prefix}=cmd"},
+        )
+        assert resp.status_code == 201
+
+    response = await client.get("/api/v1/tasks/export", headers=user_headers)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "text/csv; charset=utf-8"
+    assert response.headers["content-disposition"] == 'attachment; filename="tasks.csv"'
+
+    rows = _parse_csv(response.text)
+    assert len(rows) == 7
+    assert list(rows[0].keys()) == [
+        "id",
+        "title",
+        "description",
+        "status",
+        "priority",
+        "due_date",
+        "owner_id",
+        "created_at",
+        "updated_at",
+    ]
+
+    by_id = {row["id"]: row for row in rows}
+    quoted = by_id[task_id]
+    assert quoted["title"] == 'Plan, "quoted" task'
+    assert quoted["description"] == "Line one\nLine two"
+    assert quoted["status"] == "in_progress"
+    assert quoted["priority"] == "high"
+    assert quoted["due_date"].startswith("2027-01-15T12:00:00")
+    assert quoted["owner_id"] == str(regular_user.id)
+    assert quoted["created_at"]
+    assert quoted["updated_at"]
+
+    titles = {row["title"] for row in rows}
+    for prefix in ("=", "+", "-", "@"):
+        assert f"'{prefix}SUM(A1:A2)" in titles
+    descriptions = {row["description"] for row in rows}
+    for prefix in ("=", "+", "-", "@", "\t", "\r"):
+        expected = f"'{prefix}formula" if prefix not in ("\t", "\r") else f"'{prefix}=cmd"
+        assert expected in descriptions
+
+
+async def test_task_export_ownership_admin_access_and_filters(
+    client: AsyncClient,
+    regular_user: User,
+    user_headers: dict[str, str],
+    admin_headers: dict[str, str],
+    user_factory: UserFactory,
+    settings: Settings,
+) -> None:
+    """Users export only their own tasks; admins export all or one owner's; filters apply."""
+    user_b = await user_factory(email="exportb@example.com", full_name="Export B")
+    user_b_headers = _headers_for(user_b, settings)
+
+    alpha = (
+        await client.post(
+            "/api/v1/tasks",
+            headers=user_headers,
+            json={"title": "Alpha", "status": "todo", "priority": "high"},
+        )
+    ).json()
+    beta = (
+        await client.post(
+            "/api/v1/tasks",
+            headers=user_headers,
+            json={
+                "title": "Beta",
+                "description": "contains needle here",
+                "status": "done",
+                "priority": "low",
+            },
+        )
+    ).json()
+    gamma = (
+        await client.post(
+            "/api/v1/tasks",
+            headers=user_b_headers,
+            json={"title": "Gamma", "status": "todo", "priority": "high"},
+        )
+    ).json()
+
+    async def exported_ids(headers: dict[str, str], **params: str) -> set[str]:
+        resp = await client.get("/api/v1/tasks/export", headers=headers, params=params)
+        assert resp.status_code == 200
+        return {row["id"] for row in _parse_csv(resp.text)}
+
+    # Ownership isolation, including a regular user passing someone else's owner_id.
+    assert await exported_ids(user_headers) == {alpha["id"], beta["id"]}
+    assert await exported_ids(user_headers, owner_id=str(user_b.id)) == {
+        alpha["id"],
+        beta["id"],
+    }
+    assert await exported_ids(user_b_headers) == {gamma["id"]}
+
+    # Admins export everything, or a single owner's tasks via owner_id.
+    assert await exported_ids(admin_headers) == {alpha["id"], beta["id"], gamma["id"]}
+    assert await exported_ids(admin_headers, owner_id=str(regular_user.id)) == {
+        alpha["id"],
+        beta["id"],
+    }
+
+    # Existing list filters are honored.
+    assert await exported_ids(user_headers, status="todo", priority="high") == {alpha["id"]}
+    assert await exported_ids(user_headers, search="needle") == {beta["id"]}

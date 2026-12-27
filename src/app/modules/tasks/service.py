@@ -1,5 +1,8 @@
 """Business logic and ownership authorization for tasks."""
 
+import csv
+import io
+from collections.abc import AsyncIterator, Sequence
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +13,35 @@ from app.modules.tasks.models import Task, TaskPriority, TaskStatus
 from app.modules.tasks.repository import TaskRepository, TaskSortBy
 from app.modules.tasks.schemas import TaskCreate, TaskRead, TaskUpdate
 from app.modules.users.models import User, UserRole
+
+TASK_CSV_COLUMNS: tuple[str, ...] = (
+    "id",
+    "title",
+    "description",
+    "status",
+    "priority",
+    "due_date",
+    "owner_id",
+    "created_at",
+    "updated_at",
+)
+
+# Leading characters spreadsheet apps may interpret as the start of a formula.
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _escape_formula_cell(value: str) -> str:
+    """Neutralize spreadsheet formula injection by prefixing risky cells with a quote."""
+    if value.startswith(_FORMULA_PREFIXES):
+        return f"'{value}"
+    return value
+
+
+def _format_csv_row(values: Sequence[str]) -> str:
+    """Serialize one CSV record, letting the stdlib ``csv`` module handle quoting."""
+    buffer = io.StringIO()
+    csv.writer(buffer).writerow(values)
+    return buffer.getvalue()
 
 
 class TaskService:
@@ -58,6 +90,42 @@ class TaskService:
             page=page_params.page,
             page_size=page_params.page_size,
         )
+
+    async def export_tasks_csv(
+        self,
+        *,
+        current_user: User,
+        status: TaskStatus | None = None,
+        priority: TaskPriority | None = None,
+        search: str | None = None,
+        owner_id: UUID | None = None,
+    ) -> AsyncIterator[str]:
+        """Yield CSV lines for tasks visible to the caller, honoring the list filters.
+
+        Regular users always export only their own tasks (``owner_id`` is ignored);
+        admins export every matching task, or one owner's when ``owner_id`` is given.
+        """
+        effective_owner_id = owner_id if current_user.role == UserRole.ADMIN else current_user.id
+        yield _format_csv_row(TASK_CSV_COLUMNS)
+        async for task in self.repo.iter_tasks_for_export(
+            owner_id=effective_owner_id,
+            status=status,
+            priority=priority,
+            search=search,
+        ):
+            yield _format_csv_row(
+                [
+                    str(task.id),
+                    _escape_formula_cell(task.title),
+                    _escape_formula_cell(task.description or ""),
+                    task.status.value,
+                    task.priority.value,
+                    task.due_date.isoformat() if task.due_date is not None else "",
+                    str(task.owner_id),
+                    task.created_at.isoformat(),
+                    task.updated_at.isoformat(),
+                ]
+            )
 
     async def create_task(self, current_user: User, data: TaskCreate) -> Task:
         """Create a new task owned by the authenticated user."""

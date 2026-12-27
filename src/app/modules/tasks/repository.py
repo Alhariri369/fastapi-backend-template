@@ -1,9 +1,10 @@
 """Data-access layer for tasks with filtering, search, and allowlisted sorting."""
 
+from collections.abc import AsyncIterator
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -44,20 +45,16 @@ class TaskRepository:
         """Fetch a single task by primary key."""
         return await self.session.get(Task, task_id)
 
-    async def list_tasks(
-        self,
+    @staticmethod
+    def _build_filters(
         *,
-        offset: int,
-        limit: int,
         owner_id: UUID | None = None,
         status: TaskStatus | None = None,
         priority: TaskPriority | None = None,
         search: str | None = None,
-        sort_by: TaskSortBy = "created_at",
-        sort_order: SortOrder = "desc",
-    ) -> tuple[list[Task], int]:
-        """Return a filtered, sorted page of tasks and total matching row count."""
-        filters = []
+    ) -> list[ColumnElement[bool]]:
+        """Build the shared WHERE clauses for task list and export queries."""
+        filters: list[ColumnElement[bool]] = []
         if owner_id is not None:
             filters.append(Task.owner_id == owner_id)
         if status is not None:
@@ -72,6 +69,27 @@ class TaskRepository:
                     Task.description.ilike(pattern, escape="\\"),
                 )
             )
+        return filters
+
+    async def list_tasks(
+        self,
+        *,
+        offset: int,
+        limit: int,
+        owner_id: UUID | None = None,
+        status: TaskStatus | None = None,
+        priority: TaskPriority | None = None,
+        search: str | None = None,
+        sort_by: TaskSortBy = "created_at",
+        sort_order: SortOrder = "desc",
+    ) -> tuple[list[Task], int]:
+        """Return a filtered, sorted page of tasks and total matching row count."""
+        filters = self._build_filters(
+            owner_id=owner_id,
+            status=status,
+            priority=priority,
+            search=search,
+        )
 
         sort_column = TASK_SORT_COLUMNS[sort_by]
         primary_order = sort_column.asc() if sort_order == "asc" else sort_column.desc()
@@ -85,6 +103,31 @@ class TaskRepository:
         total = int((await self.session.execute(count_stmt)).scalar_one())
         items = list((await self.session.execute(items_stmt)).scalars().all())
         return items, total
+
+    async def iter_tasks_for_export(
+        self,
+        *,
+        owner_id: UUID | None = None,
+        status: TaskStatus | None = None,
+        priority: TaskPriority | None = None,
+        search: str | None = None,
+    ) -> AsyncIterator[Task]:
+        """Stream every task matching the filters in deterministic creation order."""
+        filters = self._build_filters(
+            owner_id=owner_id,
+            status=status,
+            priority=priority,
+            search=search,
+        )
+        stmt = (
+            select(Task)
+            .where(*filters)
+            .order_by(Task.created_at.asc(), Task.id.asc())
+            .execution_options(yield_per=100)
+        )
+        result = await self.session.stream_scalars(stmt)
+        async for task in result:
+            yield task
 
     async def create(self, task: Task) -> Task:
         """Persist a new task and refresh database-managed defaults."""
