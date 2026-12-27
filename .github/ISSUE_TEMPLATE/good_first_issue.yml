@@ -1,0 +1,49 @@
+name: Good First Issue
+description: Propose a small, beginner-friendly task for first-time open-source contributors
+title: "[Good First Issue]: "
+labels: ["good first issue", "help wanted"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Welcome! Tasks labeled `good first issue` are scoped to be friendly for first-time contributors.
+        Need help getting started? Read `CONTRIBUTING.md` or ask right in the issue comments.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: What should be done?
+      description: Keep the goal small, concrete, and easy to verify.
+      placeholder: Add a troubleshooting note for Windows WSL2 file watching to docs/guides/quickstart.md
+    validations:
+      required: true
+
+  - type: textarea
+    id: files
+    attributes:
+      label: Likely files to touch
+      description: Point newcomers to the exact file(s) so they don't have to hunt around.
+      placeholder: |
+        - `docs/guides/quickstart.md`
+        - `tests/...`
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: How to verify it's done
+      description: Simple checklist or command to run before opening a PR.
+      placeholder: |
+        - `make check` passes
+        - Update docs or tests if relevant
+    validations:
+      required: true
+
+  - type: textarea
+    id: hints
+    attributes:
+      label: Helpful hints (optional)
+      description: Any links, examples, or gotchas that will help someone succeed on their first PR.
+    validations:
+      required: false

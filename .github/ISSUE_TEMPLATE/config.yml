@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "Questions & Ideas (GitHub Discussions)"
+    url: https://github.com/Alhariri369/fastapi-backend-template/discussions
+    about: Ask beginner questions, share projects built with this template, or brainstorm ideas.
+  - name: "Report a Security Vulnerability"
+    url: https://github.com/Alhariri369/fastapi-backend-template/security/advisories/new
+    about: Please report security issues privately instead of opening a public issue.
+  - name: "Contributing Guide"
+    url: https://github.com/Alhariri369/fastapi-backend-template/blob/main/CONTRIBUTING.md
+    about: New to open source? Start here for a gentle step-by-step guide to your first PR.

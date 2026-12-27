@@ -1,0 +1,237 @@
+### FastAPI Backend Template — Example HTTP Requests
+### Compatible with VS Code REST Client and JetBrains HTTP Client.
+### Tip: Run requests top-to-bottom after starting the server with `make dev`.
+
+@baseUrl = http://127.0.0.1:8000
+@apiPrefix = {{baseUrl}}/api/v1
+
+@email = alice@example.com
+@password = StrongPass123!
+@newPassword = EvenStrongerPass456!
+
+# Admin credentials (seeded via `make seed-admin` or FIRST_ADMIN_* env vars)
+@adminEmail = admin@example.com
+@adminPassword = AdminPassword123!
+
+# ==============================================================================
+# 1. Health Probes
+# ==============================================================================
+
+### Liveness probe (process is up)
+GET {{baseUrl}}/health/live
+
+### Readiness probe (database connectivity check)
+GET {{baseUrl}}/health/ready
+
+# ==============================================================================
+# 2. Authentication
+# ==============================================================================
+
+### Register a new standard user
+POST {{apiPrefix}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "full_name": "Alice Developer",
+  "password": "{{password}}"
+}
+
+### Log in with JSON payload (captures access & refresh tokens)
+# @name login
+POST {{apiPrefix}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+### Save tokens from login response
+@accessToken = {{login.response.body.access_token}}
+@refreshToken = {{login.response.body.refresh_token}}
+
+### Log in via OAuth2 password form (same endpoint Swagger UI Authorize uses)
+POST {{apiPrefix}}/auth/token
+Content-Type: application/x-www-form-urlencoded
+
+username={{email}}&password={{password}}
+
+### Rotate refresh token (returns a new access + refresh pair)
+# @name refresh
+POST {{apiPrefix}}/auth/refresh
+Content-Type: application/json
+
+{
+  "refresh_token": "{{refreshToken}}"
+}
+
+### Update tokens after rotation
+@rotatedAccessToken = {{refresh.response.body.access_token}}
+@rotatedRefreshToken = {{refresh.response.body.refresh_token}}
+
+### Request password reset email (in console mode, check server logs for token)
+POST {{apiPrefix}}/auth/forgot-password
+Content-Type: application/json
+
+{
+  "email": "{{email}}"
+}
+
+### Reset password using the token printed in server logs or Mailpit
+# Replace PASTE_RESET_TOKEN_HERE before running.
+POST {{apiPrefix}}/auth/reset-password
+Content-Type: application/json
+
+{
+  "token": "PASTE_RESET_TOKEN_HERE",
+  "new_password": "{{newPassword}}"
+}
+
+# ==============================================================================
+# 3. Current User Profile (/api/v1/users/me)
+# ==============================================================================
+
+### Get current user profile
+GET {{apiPrefix}}/users/me
+Authorization: Bearer {{accessToken}}
+
+### Update current user profile
+PATCH {{apiPrefix}}/users/me
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "full_name": "Alice Backend Engineer"
+}
+
+### Change current user password (also revokes all active refresh tokens)
+PUT {{apiPrefix}}/users/me/password
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "current_password": "{{password}}",
+  "new_password": "{{newPassword}}"
+}
+
+### Log out a single session by revoking its refresh token
+POST {{apiPrefix}}/auth/logout
+Content-Type: application/json
+
+{
+  "refresh_token": "{{rotatedRefreshToken}}"
+}
+
+### Log out from all devices (requires active access token)
+POST {{apiPrefix}}/auth/logout-all
+Authorization: Bearer {{accessToken}}
+
+# ==============================================================================
+# 4. Tasks CRUD, Filtering, Search & Sorting
+# ==============================================================================
+
+### Create a task
+# @name createTask
+POST {{apiPrefix}}/tasks
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "title": "Build first FastAPI feature",
+  "description": "Add a notes module following the modular architecture guide.",
+  "status": "todo",
+  "priority": "high",
+  "due_date": "2027-01-15T12:00:00Z"
+}
+
+@taskId = {{createTask.response.body.id}}
+
+### List my tasks (default pagination: page=1, page_size=20)
+GET {{apiPrefix}}/tasks
+Authorization: Bearer {{accessToken}}
+
+### List tasks with filters, search, sorting, and pagination
+GET {{apiPrefix}}/tasks?status=todo&priority=high&search=fastapi&sort_by=due_date&sort_order=asc&page=1&page_size=10
+Authorization: Bearer {{accessToken}}
+
+### Get a single task by ID
+GET {{apiPrefix}}/tasks/{{taskId}}
+Authorization: Bearer {{accessToken}}
+
+### Partially update a task
+PATCH {{apiPrefix}}/tasks/{{taskId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "status": "in_progress",
+  "priority": "medium"
+}
+
+### Delete a task
+DELETE {{apiPrefix}}/tasks/{{taskId}}
+Authorization: Bearer {{accessToken}}
+
+### Delete my own account (cascades tasks and refresh tokens)
+# Uncomment carefully when you want to test hard deletion!
+# DELETE {{apiPrefix}}/users/me
+# Authorization: Bearer {{accessToken}}
+
+# ==============================================================================
+# 5. Admin Endpoints (requires role="admin")
+# ==============================================================================
+
+### Log in as admin
+# @name adminLogin
+POST {{apiPrefix}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{adminEmail}}",
+  "password": "{{adminPassword}}"
+}
+
+@adminToken = {{adminLogin.response.body.access_token}}
+
+### List all users with search and role filter
+GET {{apiPrefix}}/users?search=alice&role=user&page=1&page_size=20
+Authorization: Bearer {{adminToken}}
+
+### Create a user as admin
+# @name adminCreateUser
+POST {{apiPrefix}}/users
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "email": "bob@example.com",
+  "full_name": "Bob Contributor",
+  "password": "{{password}}",
+  "role": "user",
+  "is_active": true
+}
+
+@managedUserId = {{adminCreateUser.response.body.id}}
+
+### Get a user by ID as admin
+GET {{apiPrefix}}/users/{{managedUserId}}
+Authorization: Bearer {{adminToken}}
+
+### Update a user by ID as admin
+PATCH {{apiPrefix}}/users/{{managedUserId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "full_name": "Bob Open Source",
+  "is_active": true
+}
+
+### List tasks across all users (admin can optionally pass owner_id)
+GET {{apiPrefix}}/tasks?owner_id={{managedUserId}}&sort_by=created_at&sort_order=desc
+Authorization: Bearer {{adminToken}}
+
+### Delete a user by ID as admin
+DELETE {{apiPrefix}}/users/{{managedUserId}}
+Authorization: Bearer {{adminToken}}

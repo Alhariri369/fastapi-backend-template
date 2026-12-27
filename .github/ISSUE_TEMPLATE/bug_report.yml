@@ -1,0 +1,59 @@
+name: Bug Report
+description: Report something that isn't working as expected
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Even a short report helps everyone.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Briefly describe the bug and what you expected to happen instead.
+      placeholder: Calling POST /api/v1/tasks returned 500 instead of 422...
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: How can we reproduce this locally?
+      placeholder: |
+        1. Run `make dev`
+        2. Send `POST /api/v1/auth/register` with ...
+        3. Observe error ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: database
+    attributes:
+      label: Database backend
+      options:
+        - SQLite (default local dev)
+        - PostgreSQL (Docker Compose)
+        - PostgreSQL (external / self-hosted)
+        - Not sure / N/A
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Python version & OS
+      placeholder: Python 3.12, Ubuntu 24.04 / macOS 15 / Windows 11 (WSL2)
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error response
+      description: Paste any relevant log lines or RFC 7807 JSON response (please remove secrets first!).
+      render: text
+    validations:
+      required: false

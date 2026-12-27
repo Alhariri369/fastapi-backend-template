@@ -1,0 +1,45 @@
+name: Feature Request
+description: Suggest an improvement, new recipe, or optional feature
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remember our core principle: keep the template lean and pure-backend!
+        Optional integrations often fit great as a guide in `docs/recipes/`.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the use case or pain point you ran into.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe how you'd like this to work (core feature, recipe doc, script, etc.).
+    validations:
+      required: true
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Best fit
+      options:
+        - Core template improvement
+        - Documentation / recipe (`docs/recipes/`)
+        - Developer experience / CI / tooling
+        - Not sure yet
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Want to help build it?
+      options:
+        - label: I'd be interested in opening a PR for this!

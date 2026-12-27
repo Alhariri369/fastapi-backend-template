@@ -1,0 +1,163 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Run Ruff lint
+        run: uv run ruff check .
+
+      - name: Check formatting with Ruff
+        run: uv run ruff format --check .
+
+      - name: Run Mypy type checks
+        run: uv run mypy src tests
+
+  test-sqlite:
+    name: Test (SQLite, Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: uv sync --frozen --python ${{ matrix.python-version }}
+
+      - name: Verify Alembic migrations (upgrade -> downgrade -> upgrade)
+        env:
+          ENVIRONMENT: test
+          DATABASE_URL: sqlite+aiosqlite:///./ci_mig.db
+        run: |
+          rm -f ci_mig.db ci_mig.db-wal ci_mig.db-shm
+          uv run alembic upgrade head
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+          rm -f ci_mig.db ci_mig.db-wal ci_mig.db-shm
+
+      - name: Run pytest with coverage
+        env:
+          ENVIRONMENT: test
+        run: uv run pytest --cov=app --cov-report=term-missing --cov-fail-under=85
+
+  test-postgres:
+    name: Test (PostgreSQL 16)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: app_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d app_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Verify Alembic migrations against PostgreSQL
+        env:
+          ENVIRONMENT: test
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/app_test
+        run: |
+          uv run alembic upgrade head
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+
+      - name: Verify admin seed script is idempotent
+        env:
+          ENVIRONMENT: test
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/app_test
+          FIRST_ADMIN_EMAIL: admin@example.com
+          FIRST_ADMIN_PASSWORD: ci-strong-password-123
+          FIRST_ADMIN_FULL_NAME: CI Admin
+        run: |
+          uv run python scripts/seed_admin.py
+          uv run python scripts/seed_admin.py
+
+      - name: Run pytest against PostgreSQL
+        env:
+          ENVIRONMENT: test
+          TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/app_test
+        run: uv run pytest
+
+  docker:
+    name: Docker Build & Smoke Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        run: docker build -t fastapi-backend-template:ci .
+
+      - name: Smoke test standalone container (/health/live & /health/ready)
+        run: |
+          docker run -d --name api-smoke -p 8000:8000 fastapi-backend-template:ci
+          for i in $(seq 1 30); do
+            if python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2).read(); urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2).read()"; then
+              echo "Container passed /health/live and /health/ready!"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Container health check timed out:"
+          docker logs api-smoke
+          exit 1
+
+      - name: Clean up smoke test container
+        if: always()
+        run: docker rm -f api-smoke || true
