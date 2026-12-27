@@ -41,8 +41,9 @@ def _extract_or_create_request_id(scope: Scope) -> str:
 class RequestIDMiddleware:
     """Attach a validated `X-Request-ID`, bind log context, and emit access logs."""
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, *, slow_request_threshold_ms: float | None = None) -> None:
         self.app = app
+        self.slow_request_threshold_ms = slow_request_threshold_ms
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -71,13 +72,16 @@ class RequestIDMiddleware:
             await self.app(scope, receive, send_with_request_id)
         finally:
             duration_ms = round((time.perf_counter() - start) * 1000, 2)
-            logger.info(
-                "http_request",
-                method=scope.get("method", ""),
-                path=scope.get("path", ""),
-                status_code=status_code if status_code is not None else 500,
-                duration_ms=duration_ms,
-            )
+            fields = {
+                "method": scope.get("method", ""),
+                "path": scope.get("path", ""),
+                "status_code": status_code if status_code is not None else 500,
+                "duration_ms": duration_ms,
+            }
+            logger.info("http_request", **fields)
+            threshold = self.slow_request_threshold_ms
+            if threshold and duration_ms >= threshold:
+                logger.warning("slow_http_request", threshold_ms=threshold, **fields)
             structlog.contextvars.clear_contextvars()
 
 

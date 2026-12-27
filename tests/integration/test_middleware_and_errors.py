@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+from unittest.mock import patch
 from uuid import UUID
 
 import pytest
+import structlog
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel, field_validator
@@ -161,3 +164,56 @@ async def test_cors_exposes_request_id_header(client: AsyncClient) -> None:
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
     assert "X-Request-ID" in response.headers["access-control-expose-headers"]
+
+
+@pytest.mark.parametrize(
+    ("threshold", "warns"),
+    [(5.0, True), (10_000.0, False), (0.0, False), (None, False)],
+)
+async def test_slow_request_warning_follows_the_threshold(
+    database_url: str,
+    email_service: InMemoryEmailService,
+    threshold: float | None,
+    warns: bool,
+) -> None:
+    """A request over SLOW_REQUEST_THRESHOLD_MS warns, and nothing warns when it is unset."""
+    slow_app = create_app(
+        settings=build_test_settings(database_url, slow_request_threshold_ms=threshold),
+        email_service=email_service,
+    )
+
+    @slow_app.get("/_test/slow")
+    async def slow() -> dict[str, bool]:
+        await asyncio.sleep(0.02)
+        return {"ok": True}
+
+    warnings: list[tuple[str, dict[str, object], dict[str, object]]] = []
+
+    def record(event: str, **fields: object) -> None:
+        # The request id is bound through structlog's contextvars, so the real logger adds it.
+        warnings.append((event, fields, structlog.contextvars.get_contextvars()))
+
+    async with (
+        slow_app.router.lifespan_context(slow_app),
+        AsyncClient(transport=ASGITransport(app=slow_app), base_url="http://test") as slow_client,
+    ):
+        with patch("app.core.middleware.logger") as log:
+            log.warning.side_effect = record
+            response = await slow_client.get("/_test/slow")
+
+    assert response.status_code == 200
+    assert log.info.call_args.args[0] == "http_request"
+    if not warns:
+        assert warnings == []
+        return
+    assert len(warnings) == 1
+    event, fields, context = warnings[0]
+    assert event == "slow_http_request"
+    assert fields["method"] == "GET"
+    assert fields["path"] == "/_test/slow"
+    assert fields["status_code"] == 200
+    assert fields["threshold_ms"] == threshold
+    duration_ms = fields["duration_ms"]
+    assert isinstance(duration_ms, float)
+    assert threshold is not None and duration_ms >= threshold
+    assert context["request_id"] == response.headers["x-request-id"]
