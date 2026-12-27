@@ -86,6 +86,27 @@ class TaskRepository:
         items = list((await self.session.execute(items_stmt)).scalars().all())
         return items, total
 
+    async def stats(
+        self,
+        *,
+        owner_id: UUID | None = None,
+    ) -> tuple[int, dict[TaskStatus, int], dict[TaskPriority, int]]:
+        """Count tasks in total and per status and priority, for one owner or everyone."""
+        filters = [Task.owner_id == owner_id] if owner_id is not None else []
+        total_stmt = select(func.count(Task.id)).where(*filters)
+        status_stmt = select(Task.status, func.count(Task.id)).where(*filters).group_by(Task.status)
+        priority_stmt = (
+            select(Task.priority, func.count(Task.id)).where(*filters).group_by(Task.priority)
+        )
+        total = int((await self.session.execute(total_stmt)).scalar_one())
+        by_status = {status: 0 for status in TaskStatus}
+        for status, count in (await self.session.execute(status_stmt)).all():
+            by_status[status] = int(count)
+        by_priority = {priority: 0 for priority in TaskPriority}
+        for priority, count in (await self.session.execute(priority_stmt)).all():
+            by_priority[priority] = int(count)
+        return total, by_status, by_priority
+
     async def create(self, task: Task) -> Task:
         """Persist a new task and refresh database-managed defaults."""
         self.session.add(task)

@@ -8,7 +8,7 @@ from app.core.exceptions import ForbiddenError, NotFoundError
 from app.core.pagination import PageParams, PaginatedResponse, SortOrder
 from app.modules.tasks.models import Task, TaskPriority, TaskStatus
 from app.modules.tasks.repository import TaskRepository, TaskSortBy
-from app.modules.tasks.schemas import TaskCreate, TaskRead, TaskUpdate
+from app.modules.tasks.schemas import TaskCreate, TaskRead, TaskStatsRead, TaskUpdate
 from app.modules.users.models import User, UserRole
 
 
@@ -58,6 +58,17 @@ class TaskService:
             page=page_params.page,
             page_size=page_params.page_size,
         )
+
+    async def get_stats(
+        self,
+        *,
+        current_user: User,
+        owner_id: UUID | None = None,
+    ) -> TaskStatsRead:
+        """Count the tasks visible to the caller, by status and priority."""
+        effective_owner_id = owner_id if current_user.role == UserRole.ADMIN else current_user.id
+        total, by_status, by_priority = await self.repo.stats(owner_id=effective_owner_id)
+        return TaskStatsRead(total=total, by_status=by_status, by_priority=by_priority)
 
     async def create_task(self, current_user: User, data: TaskCreate) -> Task:
         """Create a new task owned by the authenticated user."""
