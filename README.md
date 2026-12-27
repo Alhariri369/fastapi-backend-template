@@ -316,6 +316,7 @@ Keep the core lean and add these only when your project genuinely needs them:
 - [Rate Limiting with SlowAPI](docs/recipes/rate-limiting.md)
 - [Redis & Background Jobs with ARQ](docs/recipes/redis-and-background-jobs.md)
 - [Observability (Sentry, OpenTelemetry & Prometheus)](docs/recipes/observability-sentry-otel.md)
+- [Testing with Factories](docs/recipes/testing-with-factories.md)
 
 ---
 
