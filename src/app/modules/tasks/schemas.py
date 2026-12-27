@@ -28,6 +28,14 @@ class TaskUpdate(BaseModel):
     due_date: datetime | None = None
 
 
+class TaskStatsRead(BaseModel):
+    """Counts of the tasks visible to the caller, per status and priority."""
+
+    total: int
+    by_status: dict[TaskStatus, int]
+    by_priority: dict[TaskPriority, int]
+
+
 class TaskRead(BaseModel):
     """API representation of a task."""
 

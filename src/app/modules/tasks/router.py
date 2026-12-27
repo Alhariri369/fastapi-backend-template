@@ -17,7 +17,7 @@ from app.db.session import get_db
 from app.modules.auth.dependencies import get_current_active_user
 from app.modules.tasks.models import TaskPriority, TaskStatus
 from app.modules.tasks.repository import TaskSortBy
-from app.modules.tasks.schemas import TaskCreate, TaskRead, TaskUpdate
+from app.modules.tasks.schemas import TaskCreate, TaskRead, TaskStatsRead, TaskUpdate
 from app.modules.tasks.service import TaskService
 from app.modules.users.models import User
 
@@ -91,6 +91,23 @@ async def create_task(
     """Create a new task owned by the current user."""
     created = await service.create_task(current_user, payload)
     return TaskRead.model_validate(created)
+
+
+@router.get(
+    "/stats",
+    response_model=TaskStatsRead,
+    summary="Count the tasks visible to the caller",
+)
+async def task_stats(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    service: Annotated[TaskService, Depends(_get_task_service)],
+    owner_id: Annotated[
+        UUID | None,
+        Query(description="Count only this owner's tasks (honored for administrators only)."),
+    ] = None,
+) -> TaskStatsRead:
+    """Return totals per status and priority for the tasks the caller can see."""
+    return await service.get_stats(current_user=current_user, owner_id=owner_id)
 
 
 @router.get(

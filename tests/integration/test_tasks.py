@@ -7,6 +7,7 @@ from uuid import UUID
 from httpx import AsyncClient
 
 from app.core.config import Settings
+from app.core.exceptions import PROBLEM_MEDIA_TYPE
 from app.core.security import create_access_token
 from app.modules.users.models import User
 from tests.conftest import UserFactory
@@ -262,3 +263,70 @@ async def test_task_filtering_wildcard_search_sorting_and_pagination(
     assert body["has_next"] is True
     assert body["has_prev"] is True
     assert [t["title"] for t in body["items"]] == ["Delta review", "Epsilon deploy"]
+
+
+async def test_task_stats_zero_filled_and_scoped_to_the_caller(
+    client: AsyncClient,
+    user_headers: dict[str, str],
+    admin_headers: dict[str, str],
+    user_factory: UserFactory,
+    settings: Settings,
+) -> None:
+    """Stats count by status and priority, honour owner_id for admins only, and need a token."""
+    empty = await client.get("/api/v1/tasks/stats", headers=user_headers)
+    assert empty.status_code == 200
+    assert empty.json() == {
+        "total": 0,
+        "by_status": {"todo": 0, "in_progress": 0, "done": 0},
+        "by_priority": {"low": 0, "medium": 0, "high": 0},
+    }
+
+    user_b = await user_factory(email="stats-b@example.com", full_name="Stats B")
+    user_b_headers = _headers_for(user_b, settings)
+    for spec in (
+        {"title": "Stats one", "status": "todo", "priority": "low"},
+        {"title": "Stats two", "status": "done", "priority": "high"},
+        {"title": "Stats three", "status": "done", "priority": "high"},
+    ):
+        created = await client.post("/api/v1/tasks", headers=user_headers, json=spec)
+        assert created.status_code == 201
+    assert (
+        await client.post("/api/v1/tasks", headers=user_b_headers, json={"title": "Stats other"})
+    ).status_code == 201
+
+    regular = await client.get("/api/v1/tasks/stats", headers=user_headers)
+    assert regular.status_code == 200
+    assert regular.json() == {
+        "total": 3,
+        "by_status": {"todo": 1, "in_progress": 0, "done": 2},
+        "by_priority": {"low": 1, "medium": 0, "high": 2},
+    }
+
+    # Another owner's id is ignored for a regular user, as on the list endpoint.
+    ignored = await client.get(
+        "/api/v1/tasks/stats",
+        headers=user_headers,
+        params={"owner_id": str(user_b.id)},
+    )
+    assert ignored.json() == regular.json()
+
+    admin_all = await client.get("/api/v1/tasks/stats", headers=admin_headers)
+    assert admin_all.status_code == 200
+    assert admin_all.json()["total"] == 4
+    assert admin_all.json()["by_status"] == {"todo": 2, "in_progress": 0, "done": 2}
+
+    admin_scoped = await client.get(
+        "/api/v1/tasks/stats",
+        headers=admin_headers,
+        params={"owner_id": str(user_b.id)},
+    )
+    assert admin_scoped.status_code == 200
+    assert admin_scoped.json() == {
+        "total": 1,
+        "by_status": {"todo": 1, "in_progress": 0, "done": 0},
+        "by_priority": {"low": 0, "medium": 1, "high": 0},
+    }
+
+    unauthenticated = await client.get("/api/v1/tasks/stats")
+    assert unauthenticated.status_code == 401
+    assert unauthenticated.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
