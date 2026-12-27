@@ -1,5 +1,6 @@
 """Business logic and ownership authorization for tasks."""
 
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +37,7 @@ class TaskService:
         status: TaskStatus | None = None,
         priority: TaskPriority | None = None,
         search: str | None = None,
+        due_before: datetime | None = None,
         owner_id: UUID | None = None,
         sort_by: TaskSortBy = "created_at",
         sort_order: SortOrder = "desc",
@@ -49,6 +51,7 @@ class TaskService:
             status=status,
             priority=priority,
             search=search,
+            due_before=due_before,
             sort_by=sort_by,
             sort_order=sort_order,
         )

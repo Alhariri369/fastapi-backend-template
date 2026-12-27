@@ -288,7 +288,7 @@ You can also run every request directly from your editor with [`examples/request
 | | `GET /api/v1/users/{user_id}` | Admin | Get user by ID |
 | | `PATCH /api/v1/users/{user_id}` | Admin | Update user by ID |
 | | `DELETE /api/v1/users/{user_id}` | Admin | Delete user by ID (`204`, prevents self-delete) |
-| **Tasks** | `GET /api/v1/tasks` | User | Paginated list (`status`, `priority`, `search`, `owner_id` admin-only, `sort_by`, `sort_order`) |
+| **Tasks** | `GET /api/v1/tasks` | User | Paginated list (`status`, `priority`, `search`, `due_before` ISO datetime, `owner_id` admin-only, `sort_by`, `sort_order`) |
 | | `POST /api/v1/tasks` | User | Create task (`201`) |
 | | `GET /api/v1/tasks/{task_id}` | Owner / Admin | Get single task |
 | | `PATCH /api/v1/tasks/{task_id}` | Owner / Admin | Update task |
