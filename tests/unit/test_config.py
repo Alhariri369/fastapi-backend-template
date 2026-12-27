@@ -137,3 +137,14 @@ def test_get_settings_is_cached(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
         assert first is second
     finally:
         get_settings.cache_clear()
+
+
+def test_slow_request_threshold_is_optional_and_not_negative(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """SLOW_REQUEST_THRESHOLD_MS defaults to None so no warning is logged, and refuses negatives."""
+    _clear_settings_env(monkeypatch, tmp_path)
+    assert Settings().SLOW_REQUEST_THRESHOLD_MS is None
+    assert Settings(SLOW_REQUEST_THRESHOLD_MS=12.5).SLOW_REQUEST_THRESHOLD_MS == 12.5
+    with pytest.raises(ValidationError, match="SLOW_REQUEST_THRESHOLD_MS"):
+        Settings(SLOW_REQUEST_THRESHOLD_MS=-1)

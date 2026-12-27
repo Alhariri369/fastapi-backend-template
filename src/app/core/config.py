@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     LOG_FORMAT: Literal["auto", "console", "json"] = "auto"
     DOCS_ENABLED: bool = True
+    # Warn when a request takes at least this many milliseconds. None or 0 disables it.
+    SLOW_REQUEST_THRESHOLD_MS: float | None = Field(default=None, ge=0)
 
     # Email
     EMAIL_BACKEND: Literal["console", "smtp"] = "console"

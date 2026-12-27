@@ -89,7 +89,10 @@ def create_app(
         expose_headers=["X-Request-ID"],
     )
     fastapi_app.add_middleware(SecurityHeadersMiddleware)
-    fastapi_app.add_middleware(RequestIDMiddleware)
+    fastapi_app.add_middleware(
+        RequestIDMiddleware,
+        slow_request_threshold_ms=resolved_settings.SLOW_REQUEST_THRESHOLD_MS,
+    )
 
     register_exception_handlers(fastapi_app)
 

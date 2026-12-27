@@ -81,6 +81,7 @@ def build_test_settings(
     *,
     docs_enabled: bool = True,
     environment: Literal["development", "staging", "production", "test"] = "test",
+    slow_request_threshold_ms: float | None = None,
 ) -> Settings:
     """Build deterministic ``Settings`` isolated from host environment files."""
     return Settings(
@@ -103,6 +104,7 @@ def build_test_settings(
         LOG_LEVEL="WARNING",
         LOG_FORMAT="console",
         DOCS_ENABLED=docs_enabled,
+        SLOW_REQUEST_THRESHOLD_MS=slow_request_threshold_ms,
         EMAIL_BACKEND="console",
         SMTP_HOST=None,
         PASSWORD_RESET_URL_BASE="http://test/reset-password",
