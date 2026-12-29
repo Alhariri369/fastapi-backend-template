@@ -262,3 +262,56 @@ async def test_task_filtering_wildcard_search_sorting_and_pagination(
     assert body["has_next"] is True
     assert body["has_prev"] is True
     assert [t["title"] for t in body["items"]] == ["Delta review", "Epsilon deploy"]
+
+
+async def test_task_due_before_filter(
+    client: AsyncClient,
+    user_headers: dict[str, str],
+) -> None:
+    """due_before keeps tasks due at/before the cutoff and drops later/null dates."""
+    specs = [
+        {"title": "Early task", "status": "todo", "due_date": "2027-01-10T12:00:00Z"},
+        {"title": "Boundary task", "status": "todo", "due_date": "2027-01-15T12:00:00Z"},
+        {"title": "Late task", "status": "todo", "due_date": "2027-01-20T12:00:00Z"},
+        {"title": "No date task", "status": "todo"},
+    ]
+    for spec in specs:
+        resp = await client.post("/api/v1/tasks", headers=user_headers, json=spec)
+        assert resp.status_code == 201
+
+    filtered = await client.get(
+        "/api/v1/tasks",
+        headers=user_headers,
+        params={
+            "due_before": "2027-01-15T12:00:00Z",
+            "sort_by": "title",
+            "sort_order": "asc",
+        },
+    )
+    assert filtered.status_code == 200
+    assert [t["title"] for t in filtered.json()["items"]] == [
+        "Boundary task",
+        "Early task",
+    ]
+    assert filtered.json()["total"] == 2
+
+    # Naive datetime is treated as UTC, and combines with other filters.
+    combined = await client.get(
+        "/api/v1/tasks",
+        headers=user_headers,
+        params={
+            "due_before": "2027-01-15T12:00:00",
+            "status": "todo",
+            "search": "early",
+        },
+    )
+    assert combined.status_code == 200
+    assert [t["title"] for t in combined.json()["items"]] == ["Early task"]
+
+    # Invalid datetime fails validation with 422.
+    bad = await client.get(
+        "/api/v1/tasks",
+        headers=user_headers,
+        params={"due_before": "not-a-date"},
+    )
+    assert bad.status_code == 422
