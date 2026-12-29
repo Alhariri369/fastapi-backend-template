@@ -1,5 +1,6 @@
 """Task CRUD API endpoints with pagination, filtering, and ownership checks."""
 
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -51,6 +52,14 @@ async def list_tasks(
         str | None,
         Query(description="Case-insensitive search across title and description."),
     ] = None,
+    due_before: Annotated[
+        datetime | None,
+        Query(
+            description="Only return tasks due at or before this datetime "
+            "(ISO 8601; naive values are treated as UTC). Tasks without a "
+            "due date are excluded."
+        ),
+    ] = None,
     owner_id: Annotated[
         UUID | None,
         Query(description="Filter by owner UUID (honored for administrators only)."),
@@ -71,6 +80,7 @@ async def list_tasks(
         status=status,
         priority=priority,
         search=search,
+        due_before=due_before,
         owner_id=owner_id,
         sort_by=sort_by,
         sort_order=sort_order,
