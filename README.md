@@ -315,6 +315,7 @@ All errors follow **RFC 7807 `application/problem+json`** with `type`, `title`, 
 Keep the core lean and add these only when your project genuinely needs them:
 - [Rate Limiting with SlowAPI](docs/recipes/rate-limiting.md)
 - [Redis & Background Jobs with ARQ](docs/recipes/redis-and-background-jobs.md)
+- [Reopen a CSV report after a lost response](docs/recipes/saved-invoice-csv.md)
 - [Observability (Sentry, OpenTelemetry & Prometheus)](docs/recipes/observability-sentry-otel.md)
 
 ---
