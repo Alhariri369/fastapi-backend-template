@@ -98,9 +98,13 @@ If you closed the terminal, go back to the project root. Activate
 Open `/docs` and authorize again as the same user.
 
 Run `GET /api/v1/reports/march` first.
-If it's `pending`, the worker hasn't saved a result yet. With no worker
-running, run the `report_jobs work` command once. Check again. Once it says
-`succeeded`, use `GET /api/v1/reports/march/download.csv`. The row
+
+If it's `pending`, stop Uvicorn with Ctrl+C. Check that no worker is
+running. In the same terminal, run both commands in step 3 to finish
+one report and restart the API. Authorize again in `/docs` and repeat
+the GET.
+
+Once it says `succeeded`, use `GET /api/v1/reports/march/download.csv`. The row
 `125,yes,2` means two invoices explain the payment. Another account with
 no report gets 404. Check the account and original file before retrying.
 
